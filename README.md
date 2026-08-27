@@ -7,7 +7,16 @@ identity provider and the decode service.
 
 ## Prerequisites
 
-This app needs two other local services running first:
+The [`request-oauth2`](../request_oauth2) library is installed as a `file:`
+dependency and is consumed via its built `dist/` output, so build it first:
+
+```sh
+cd ../request_oauth2
+npm install
+npm run build
+```
+
+This app also needs two other local services running:
 
 1. **mock-oidc-provider** (issues authorization codes and tokens) — from
    `../mock-oidc-provider`:
