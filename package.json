@@ -12,7 +12,7 @@
   "dependencies": {
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "request-oauth2": "file:../request_oauth2"
+    "request-oauth2": "^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

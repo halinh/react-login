@@ -1,20 +1,14 @@
 # react-login
 
 Demo app exercising the **client-side (public client, PKCE-only)** usage
-pattern of the [`request-oauth2`](../request_oauth2) library. Vite + React +
-TypeScript, no backend of its own — the browser talks directly to the mock
-identity provider and the decode service.
+pattern of the [`request-oauth2`](https://www.npmjs.com/package/request-oauth2)
+library. Vite + React + TypeScript, no backend of its own — the browser talks
+directly to the mock identity provider and the decode service.
 
 ## Prerequisites
 
-The [`request-oauth2`](../request_oauth2) library is installed as a `file:`
-dependency and is consumed via its built `dist/` output, so build it first:
-
-```sh
-cd ../request_oauth2
-npm install
-npm run build
-```
+The [`request-oauth2`](https://www.npmjs.com/package/request-oauth2) library is
+installed from npm, so `npm install` pulls it in automatically.
 
 This app also needs two other local services running:
 
