@@ -30,9 +30,26 @@ export function Home() {
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
     clearSession();
     setSession(null);
+    // RP-initiated logout: bounce through the IdP's end_session_endpoint so the
+    // mock's SSO session cookie is cleared too, then it redirects back here.
+    try {
+      const discovery = await fetchOidcConfiguration(oidcConfig.wellKnownUrl);
+      const endSessionEndpoint = discovery.end_session_endpoint;
+      if (typeof endSessionEndpoint === 'string') {
+        const url = new URL(endSessionEndpoint);
+        url.searchParams.set('client_id', oidcConfig.clientId);
+        url.searchParams.set(
+          'post_logout_redirect_uri',
+          new URL('/', window.location.origin).toString(),
+        );
+        window.location.href = url.toString();
+      }
+    } catch {
+      // Discovery failed — local logout already happened, stay on the page.
+    }
   }
 
   if (session && isAuthenticated(session)) {
