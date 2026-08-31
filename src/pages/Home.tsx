@@ -2,30 +2,30 @@ import { useState } from 'react';
 import { buildAuthorizationUrl, fetchOidcConfiguration, generatePkcePair, isAuthenticated } from 'request-oauth2';
 import type { Session } from 'request-oauth2';
 import { oidcConfig } from '../oidcClient';
-import { clearSession, loadSession, storeAuthRequest } from '../storage';
+import { clearSession, loadSession, storeAuthRequest, type LoginFlow } from '../storage';
 
 export function Home() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<LoginFlow | null>(null);
 
-  async function handleLogin() {
+  async function handleLogin(flow: LoginFlow) {
     setError(null);
-    setLoading(true);
+    setLoading(flow);
     try {
       const discovery = await fetchOidcConfiguration(oidcConfig.wellKnownUrl);
       const pkce = await generatePkcePair();
       const { url, state } = buildAuthorizationUrl({
         authorizationEndpoint: discovery.authorization_endpoint,
-        clientId: oidcConfig.clientId,
+        clientId: flow === 'confidential' ? oidcConfig.confidentialClientId : oidcConfig.clientId,
         redirectUri: oidcConfig.redirectUri,
         scope: oidcConfig.scope,
         codeChallenge: pkce.codeChallenge,
       });
-      storeAuthRequest({ state, codeVerifier: pkce.codeVerifier });
+      storeAuthRequest({ state, codeVerifier: pkce.codeVerifier, flow });
       window.location.href = url;
     } catch (err) {
-      setLoading(false);
+      setLoading(null);
       setError(err instanceof Error ? err.message : 'Unknown error starting login');
     }
   }
@@ -67,8 +67,13 @@ export function Home() {
     <main>
       <h1>react-login demo</h1>
       {error && <p role="alert">{error}</p>}
-      <button onClick={handleLogin} disabled={loading}>
-        {loading ? 'Redirecting…' : 'Login'}
+      <button onClick={() => handleLogin('public')} disabled={loading !== null}>
+        {loading === 'public' ? 'Redirecting…' : 'Login'}
+      </button>
+      <button onClick={() => handleLogin('confidential')} disabled={loading !== null}>
+        {loading === 'confidential'
+          ? 'Redirecting…'
+          : 'Login as confidential client (via backend)'}
       </button>
     </main>
   );

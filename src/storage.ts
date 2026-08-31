@@ -7,9 +7,14 @@ import type { Session } from 'request-oauth2';
 const AUTH_REQUEST_KEY = 'react-login.authRequest';
 const SESSION_KEY = 'react-login.session';
 
+export type LoginFlow = 'public' | 'confidential';
+
 export interface AuthRequest {
   state: string;
   codeVerifier: string;
+  // Which login button started this request — decides how /callback exchanges
+  // the code (browser-side against the IdP, or via the decode-service proxy).
+  flow: LoginFlow;
 }
 
 export function storeAuthRequest(request: AuthRequest): void {

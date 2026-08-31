@@ -10,10 +10,15 @@ import {
   exchangeCodeForToken,
   fetchOidcConfiguration,
 } from 'request-oauth2';
+import type { Claims, TokenResponse } from 'request-oauth2';
 import { oidcConfig } from '../oidcClient';
 import { clearAuthRequest, loadAuthRequest, storeSession } from '../storage';
 
 type CallbackStatus = { kind: 'processing' } | { kind: 'error'; message: string } | { kind: 'done' };
+
+// The decode-service proxy returns the OAuth2 token response with the decoded
+// id_token claims tacked on. exchangeCodeForToken passes that extra key through.
+type ProxyTokenResponse = TokenResponse & { claims: Claims };
 
 export function Callback() {
   const [status, setStatus] = useState<CallbackStatus>({ kind: 'processing' });
@@ -54,12 +59,28 @@ export function Callback() {
         return;
       }
 
+      const confidential = authRequest.flow === 'confidential';
+
       try {
-        const discovery = await fetchOidcConfiguration(oidcConfig.wellKnownUrl);
+        // Confidential flow points the token exchange at decode-service's /token
+        // proxy (which injects the client_secret); the public flow hits the IdP's
+        // token endpoint from discovery directly. No clientSecret is ever passed
+        // to the library here, so ConfidentialClientInBrowserError cannot fire —
+        // it stays in the catch below purely as a guard-rail.
+        let tokenEndpoint: string;
+        let clientId: string;
+        if (confidential) {
+          tokenEndpoint = oidcConfig.confidentialTokenEndpoint;
+          clientId = oidcConfig.confidentialClientId;
+        } else {
+          const discovery = await fetchOidcConfiguration(oidcConfig.wellKnownUrl);
+          tokenEndpoint = discovery.token_endpoint;
+          clientId = oidcConfig.clientId;
+        }
 
         const tokenResponse = await exchangeCodeForToken({
-          tokenEndpoint: discovery.token_endpoint,
-          clientId: oidcConfig.clientId,
+          tokenEndpoint,
+          clientId,
           redirectUri: oidcConfig.redirectUri,
           code,
           codeVerifier: authRequest.codeVerifier,
@@ -70,10 +91,14 @@ export function Callback() {
           return;
         }
 
-        const claims = await decodeIdToken({
-          decodeEndpoint: oidcConfig.decodeEndpoint,
-          idToken: tokenResponse.id_token,
-        });
+        // Confidential: the proxy already decoded the id_token for us.
+        // Public: decode it via decode-service's /decode endpoint.
+        const claims = confidential
+          ? (tokenResponse as ProxyTokenResponse).claims
+          : await decodeIdToken({
+              decodeEndpoint: oidcConfig.decodeEndpoint,
+              idToken: tokenResponse.id_token,
+            });
 
         const session = createSession(tokenResponse, claims);
         storeSession(session);

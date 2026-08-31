@@ -1,9 +1,23 @@
 # react-login
 
-Demo app exercising the **client-side (public client, PKCE-only)** usage
-pattern of the [`request-oauth2`](https://www.npmjs.com/package/request-oauth2)
-library. Vite + React + TypeScript, no backend of its own — the browser talks
-directly to the mock identity provider and the decode service.
+Demo app exercising two client-side usage patterns of the
+[`request-oauth2`](https://www.npmjs.com/package/request-oauth2) library. Vite +
+React + TypeScript, no backend of its own — the browser talks to the mock
+identity provider and the decode service directly.
+
+## Flows
+
+The home page has two login buttons; both do PKCE + the redirect in the browser
+and differ only in how the authorization `code` is exchanged:
+
+| Button | Client | Token exchange | id_token decode |
+| --- | --- | --- | --- |
+| **Login** | `react-login-public` (public) | `exchangeCodeForToken` in the browser, straight to `mock-oidc-provider`'s `/token` | separate `decodeIdToken` → `decode-service` `POST /decode` |
+| **Login as confidential client (via backend)** | `react-login-confidential` (confidential) | `exchangeCodeForToken` in the browser, but `tokenEndpoint` points at `decode-service` `POST /token` — a proxy that injects the `client_secret` server-side | none — that proxy returns the decoded `claims` alongside the tokens |
+
+The confidential button never puts a `client_secret` in the browser: the secret
+lives only in `decode-service`. `mock-oidc-provider` enforces PKCE for both
+clients (the confidential one also needs the secret).
 
 ## Prerequisites
 
@@ -19,13 +33,15 @@ This app also needs two other local services running:
    ```
    Listens on http://localhost:4000.
 
-2. **decode-service** (verifies and decodes the `id_token`) — from
-   `../decode-service`:
+2. **decode-service** (decodes the `id_token`; also the confidential
+   token-exchange proxy) — from `../decode-service`:
    ```sh
    source .venv/bin/activate
    uvicorn main:app --reload --port 8000
    ```
-   Listens on http://localhost:8000.
+   Listens on http://localhost:8000. The confidential flow needs its
+   `OIDC_TOKEN_URL` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` env vars set (see
+   its `.env.example`).
 
 ## Run
 
@@ -34,11 +50,17 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173, click **Login**, complete the mock login, and
-you should land back on `/` with your decoded claims shown.
+Open http://localhost:5173, click either login button, complete the mock login,
+and you should land back on `/` with your decoded claims shown.
+
+## Test
+
+```sh
+npm test          # vitest + @testing-library/react (happy-dom)
+```
 
 ## Config
 
-See `.env.example` for the required environment variables (already copied
-to `.env` with matching local-dev defaults — no edits needed for local
-development).
+See `.env.example` for the required environment variables (already copied to
+`.env` with matching local-dev defaults — no edits needed for local development).
+The two `VITE_OIDC_CONFIDENTIAL_*` vars drive the confidential button.
