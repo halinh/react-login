@@ -13,7 +13,7 @@ and differ only in how the authorization `code` is exchanged:
 | Button | Client | Token exchange | id_token decode |
 | --- | --- | --- | --- |
 | **Login** | `react-login-public` (public) | `exchangeCodeForToken` in the browser, straight to `mock-oidc-provider`'s `/token` | separate `decodeIdToken` → `decode-service` `POST /decode` |
-| **Login as confidential client (via backend)** | `react-login-confidential` (confidential) | `exchangeCodeForToken` in the browser, but `tokenEndpoint` points at `decode-service` `POST /token` — a proxy that injects the `client_secret` server-side | none — that proxy returns the decoded `claims` alongside the tokens |
+| **Login as confidential client (via backend)** | `react-login-confidential` (confidential) | `exchangeCodeForTokenViaBackend` in the browser — POSTs `{ code, code_verifier, redirect_uri }` to `decode-service` `POST /token`, a proxy that injects the `client_secret` server-side | none — that proxy returns the decoded `claims` alongside the tokens |
 
 The confidential button never puts a `client_secret` in the browser: the secret
 lives only in `decode-service`. `mock-oidc-provider` enforces PKCE for both
@@ -21,8 +21,10 @@ clients (the confidential one also needs the secret).
 
 ## Prerequisites
 
-The [`request-oauth2`](https://www.npmjs.com/package/request-oauth2) library is
-installed from npm, so `npm install` pulls it in automatically.
+The `request-oauth2` library is consumed from the local checkout
+(`"request-oauth2": "file:../request_oauth2"`), so build it there first
+(`cd ../request_oauth2 && npm install && npm run build`) before `npm install`
+here.
 
 This app also needs two other local services running:
 
@@ -40,8 +42,9 @@ This app also needs two other local services running:
    uvicorn main:app --reload --port 8000
    ```
    Listens on http://localhost:8000. The confidential flow needs its
-   `OIDC_TOKEN_URL` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` env vars set (see
-   its `.env.example`).
+   `OIDC_TOKEN_URL` and `OIDC_TOKEN_CLIENTS` env vars set (see its
+   `.env.example`) — `OIDC_TOKEN_CLIENTS` maps this app's `redirect_uri` to the
+   `react-login-confidential` client + secret.
 
 ## Run
 

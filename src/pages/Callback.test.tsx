@@ -4,12 +4,14 @@ import { render, screen, waitFor } from '@testing-library/react';
 vi.mock('request-oauth2', () => {
   class OAuth2Error extends Error {}
   class TokenExchangeError extends OAuth2Error {}
+  class ProxyTokenExchangeError extends OAuth2Error {}
   class DecodeError extends OAuth2Error {}
   class DiscoveryError extends OAuth2Error {}
   class ConfidentialClientInBrowserError extends OAuth2Error {}
   return {
     OAuth2Error,
     TokenExchangeError,
+    ProxyTokenExchangeError,
     DecodeError,
     DiscoveryError,
     ConfidentialClientInBrowserError,
@@ -18,6 +20,7 @@ vi.mock('request-oauth2', () => {
       token_endpoint: 'http://localhost:4000/token',
     }),
     exchangeCodeForToken: vi.fn(),
+    exchangeCodeForTokenViaBackend: vi.fn(),
     decodeIdToken: vi.fn().mockResolvedValue({ sub: 'from-decode-endpoint' }),
     createSession: vi.fn((tr: { access_token: string; id_token?: string }, claims: unknown) => ({
       accessToken: tr.access_token,
@@ -31,8 +34,9 @@ vi.mock('request-oauth2', () => {
 import {
   decodeIdToken,
   exchangeCodeForToken,
+  exchangeCodeForTokenViaBackend,
   fetchOidcConfiguration,
-  TokenExchangeError,
+  ProxyTokenExchangeError,
 } from 'request-oauth2';
 import { Callback } from './Callback';
 
@@ -50,9 +54,9 @@ beforeEach(() => {
 });
 
 describe('Callback', () => {
-  it('confidential flow: exchanges via the decode-service proxy and reads claims from the response, no decodeIdToken', async () => {
+  it('confidential flow: exchanges via exchangeCodeForTokenViaBackend and reads claims from the response, no decodeIdToken', async () => {
     primeCallback('confidential');
-    vi.mocked(exchangeCodeForToken).mockResolvedValue({
+    vi.mocked(exchangeCodeForTokenViaBackend).mockResolvedValue({
       access_token: 'at-1',
       id_token: 'idt-1',
       claims: { sub: 'from-proxy' },
@@ -63,12 +67,13 @@ describe('Callback', () => {
     await waitFor(() => expect(screen.getByText(/Login successful/)).toBeInTheDocument());
 
     expect(fetchOidcConfiguration).not.toHaveBeenCalled();
-    expect(vi.mocked(exchangeCodeForToken).mock.calls[0][0]).toMatchObject({
-      tokenEndpoint: 'http://localhost:8000/token',
-      clientId: 'react-login-confidential',
+    expect(exchangeCodeForToken).not.toHaveBeenCalled();
+    expect(vi.mocked(exchangeCodeForTokenViaBackend).mock.calls[0][0]).toEqual({
+      tokenProxyEndpoint: 'http://localhost:8000/token',
+      code: 'auth-code-123',
       codeVerifier: 'ver-1',
+      redirectUri: 'http://localhost:5173/callback',
     });
-    expect(vi.mocked(exchangeCodeForToken).mock.calls[0][0]).not.toHaveProperty('clientSecret');
     expect(decodeIdToken).not.toHaveBeenCalled();
 
     const stored = JSON.parse(sessionStorage.getItem('react-login.session') as string);
@@ -108,9 +113,11 @@ describe('Callback', () => {
     expect(exchangeCodeForToken).not.toHaveBeenCalled();
   });
 
-  it('shows "Token exchange failed" when the proxy exchange rejects with TokenExchangeError', async () => {
+  it('shows "Token exchange failed" when the proxy exchange rejects with ProxyTokenExchangeError', async () => {
     primeCallback('confidential');
-    vi.mocked(exchangeCodeForToken).mockRejectedValue(new TokenExchangeError('bad grant'));
+    vi.mocked(exchangeCodeForTokenViaBackend).mockRejectedValue(
+      new ProxyTokenExchangeError('bad grant'),
+    );
 
     render(<Callback />);
 

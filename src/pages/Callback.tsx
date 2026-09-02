@@ -4,21 +4,19 @@ import {
   DecodeError,
   DiscoveryError,
   OAuth2Error,
+  ProxyTokenExchangeError,
   TokenExchangeError,
   createSession,
   decodeIdToken,
   exchangeCodeForToken,
+  exchangeCodeForTokenViaBackend,
   fetchOidcConfiguration,
 } from 'request-oauth2';
-import type { Claims, TokenResponse } from 'request-oauth2';
+import type { ProxyTokenResponse, TokenResponse } from 'request-oauth2';
 import { oidcConfig } from '../oidcClient';
 import { clearAuthRequest, loadAuthRequest, storeSession } from '../storage';
 
 type CallbackStatus = { kind: 'processing' } | { kind: 'error'; message: string } | { kind: 'done' };
-
-// The decode-service proxy returns the OAuth2 token response with the decoded
-// id_token claims tacked on. exchangeCodeForToken passes that extra key through.
-type ProxyTokenResponse = TokenResponse & { claims: Claims };
 
 export function Callback() {
   const [status, setStatus] = useState<CallbackStatus>({ kind: 'processing' });
@@ -62,29 +60,31 @@ export function Callback() {
       const confidential = authRequest.flow === 'confidential';
 
       try {
-        // Confidential flow points the token exchange at decode-service's /token
-        // proxy (which injects the client_secret); the public flow hits the IdP's
-        // token endpoint from discovery directly. No clientSecret is ever passed
-        // to the library here, so ConfidentialClientInBrowserError cannot fire —
-        // it stays in the catch below purely as a guard-rail.
-        let tokenEndpoint: string;
-        let clientId: string;
+        // Confidential flow: exchangeCodeForTokenViaBackend POSTs { code,
+        // code_verifier, redirect_uri } to decode-service's /token proxy, which
+        // injects the client_secret server-side and returns the decoded claims
+        // alongside the tokens. Public flow: exchange straight against the IdP's
+        // discovered token endpoint, then decode via /decode. No clientSecret is
+        // ever passed to the library here, so ConfidentialClientInBrowserError
+        // cannot fire — it stays in the catch below purely as a guard-rail.
+        let tokenResponse: TokenResponse | ProxyTokenResponse;
         if (confidential) {
-          tokenEndpoint = oidcConfig.confidentialTokenEndpoint;
-          clientId = oidcConfig.confidentialClientId;
+          tokenResponse = await exchangeCodeForTokenViaBackend({
+            tokenProxyEndpoint: oidcConfig.confidentialTokenEndpoint,
+            code,
+            codeVerifier: authRequest.codeVerifier,
+            redirectUri: oidcConfig.redirectUri,
+          });
         } else {
           const discovery = await fetchOidcConfiguration(oidcConfig.wellKnownUrl);
-          tokenEndpoint = discovery.token_endpoint;
-          clientId = oidcConfig.clientId;
+          tokenResponse = await exchangeCodeForToken({
+            tokenEndpoint: discovery.token_endpoint,
+            clientId: oidcConfig.clientId,
+            redirectUri: oidcConfig.redirectUri,
+            code,
+            codeVerifier: authRequest.codeVerifier,
+          });
         }
-
-        const tokenResponse = await exchangeCodeForToken({
-          tokenEndpoint,
-          clientId,
-          redirectUri: oidcConfig.redirectUri,
-          code,
-          codeVerifier: authRequest.codeVerifier,
-        });
 
         if (!tokenResponse.id_token) {
           setStatus({ kind: 'error', message: 'Token response did not include an id_token.' });
@@ -94,7 +94,7 @@ export function Callback() {
         // Confidential: the proxy already decoded the id_token for us.
         // Public: decode it via decode-service's /decode endpoint.
         const claims = confidential
-          ? (tokenResponse as ProxyTokenResponse).claims
+          ? ((tokenResponse as ProxyTokenResponse).claims ?? null)
           : await decodeIdToken({
               decodeEndpoint: oidcConfig.decodeEndpoint,
               idToken: tokenResponse.id_token,
@@ -111,6 +111,8 @@ export function Callback() {
           setStatus({ kind: 'error', message: `Failed to load OIDC discovery document: ${err.message}` });
         } else if (err instanceof ConfidentialClientInBrowserError) {
           setStatus({ kind: 'error', message: `Client configuration error: ${err.message}` });
+        } else if (err instanceof ProxyTokenExchangeError) {
+          setStatus({ kind: 'error', message: `Token exchange failed: ${err.message}` });
         } else if (err instanceof TokenExchangeError) {
           setStatus({ kind: 'error', message: `Token exchange failed: ${err.message}` });
         } else if (err instanceof DecodeError) {
